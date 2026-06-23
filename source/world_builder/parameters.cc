@@ -52,6 +52,8 @@
 #include "data/LITHO1.0/litho_coord_data.h"
 #include "data/LITHO1.0/litho_depth_data.h"
 #include "data/LITHO1.0/litho_coord_utm19s_data.h"
+#include "data/HamzaVieira/hamza_vieira_coord_utm19s_data.h"
+#include "data/HamzaVieira/hamza_vieira_lab_depth_data.h"
 
 #include "rapidjson/error/en.h"
 #include "rapidjson/istreamwrapper.h"
@@ -916,6 +918,97 @@ namespace WorldBuilder
                 }
 
               }
+              else if (value.compare(0, std::string("HamzaVieira").size(), "HamzaVieira") == 0)
+              {
+                const CoordinateSystem model_coordinate_system =
+                  coordinate_system->natural_coordinate_system();
+
+                WBAssertThrow(
+                  model_coordinate_system == CoordinateSystem::cartesian,
+                  "The HamzaVieira LAB data set is currently implemented only for Cartesian UTM19S coordinates."
+                );
+
+                size_t colon_location = value.find(':');
+
+                WBAssertThrow(
+                  colon_location != std::string::npos,
+                  "When choosing HamzaVieira you need to specify a subunit with the colon (:). "
+                  "For example: HamzaVieira: LAB"
+                );
+
+                std::string rest_of_string = value.substr(colon_location);
+
+                while ((!rest_of_string.empty()) && (rest_of_string[0] == ' '))
+                  rest_of_string.erase(rest_of_string.begin());
+
+                while ((!rest_of_string.empty()) && (rest_of_string[0] == ':'))
+                  rest_of_string.erase(rest_of_string.begin());
+
+                while ((!rest_of_string.empty()) && (rest_of_string[0] == ' '))
+                  rest_of_string.erase(rest_of_string.begin());
+
+                while ((!rest_of_string.empty()) && (rest_of_string[rest_of_string.size() - 1] == ' '))
+                  rest_of_string.erase(rest_of_string.end() - 1);
+
+                const std::vector<Point<2>> scaled_polygon =
+                  Utilities::get_scaled_polygon(addition_points, 1.5);
+
+                const auto *lab_depths =
+                  &Datasets::HAMZA_VIEIRA::lab_depth_spherical_harmonic;
+
+                if (rest_of_string == "LAB" ||
+                    rest_of_string == "lab" ||
+                    rest_of_string == "lithosphere" ||
+                    rest_of_string == "lithosphere bottom")
+                {
+                  lab_depths =
+                    &Datasets::HAMZA_VIEIRA::lab_depth_spherical_harmonic;
+                }
+                else if (rest_of_string == "LAB numerical" ||
+                        rest_of_string == "lab numerical" ||
+                        rest_of_string == "numerical interpolation")
+                {
+                  lab_depths =
+                    &Datasets::HAMZA_VIEIRA::lab_depth_numerical_interpolation;
+                }
+                else
+                {
+                  WBAssertThrow(
+                    false,
+                    "Could not find HamzaVieira layer type " << rest_of_string
+                  );
+                }
+
+                for (size_t index = 0; index < Datasets::HAMZA_VIEIRA::n_nodes; ++index)
+                {
+                  const double x =
+                    Datasets::HAMZA_VIEIRA::coordinates_cartesian[index*2];
+
+                  const double y =
+                    Datasets::HAMZA_VIEIRA::coordinates_cartesian[index*2 + 1];
+
+                  if (x > 1.0e29 || y > 1.0e29)
+                    continue;
+
+                  const Point<2> lab_point(
+                    x,
+                    y,
+                    CoordinateSystem::cartesian
+                  );
+
+                  if (Utilities::polygon_contains_point(scaled_polygon, lab_point))
+                  {
+                    const float lab_depth = (*lab_depths)[index];
+
+                    if (lab_depth > 1.0e29)
+                      continue;
+
+                    result.first.emplace_back(lab_depth);
+                    result.second.emplace_back(lab_point[0]);
+                    result.second.emplace_back(lab_point[1]);
+                  }
+                }
+              }           
             else
               {
                 WBAssertThrow(false,"Could not find \"" << value << "\" in \"" << strict_base << "/" << name << "\". ");

@@ -675,24 +675,15 @@ int main(int argc, char **argv)
                   for (size_t i = 0; i <= n_cell_x; ++i)
                     {
                       grid_x[counter] = x_min + static_cast<double>(i) * dx;
+                      grid_z[counter] = z_min + static_cast<double>(j) * dz;
+                      grid_depth_wrt_surface[counter] = (surface - z_min) - static_cast<double>(j) * dz;
 
-                      const double reference_z = z_min + static_cast<double>(j) * dz;
-                      const double reference_depth = (surface - z_min) - static_cast<double>(j) * dz;
-
-                      // Query topography, but do not use it to rescale the whole column.
-                      const double topography = world->properties(std::array<double,2>({{grid_x[counter], reference_z}}), reference_depth, {{{6,0,0}}})[0];
-
-                      // Keep all internal points in the reference frame. Only the top
-                      // boundary is moved to show topography/bathymetry.
-                      grid_z[counter] = reference_z;
-                      if (j == n_cell_z)
-                        grid_z[counter] += topography;
-
-                      // In this patched mode both depth arrays are reference-depth values.
-                      // The important thing is that world->properties(...) below uses
-                      // grid_depth_wrt_reference, so the slab/interface is not shifted by topography.
-                      grid_depth_wrt_surface[counter]   = reference_depth;
-                      grid_depth_wrt_reference[counter] = reference_depth;
+                      const double topography = world->properties(std::array<double,2>({{grid_x[counter],grid_z[counter]}}), grid_depth_wrt_surface[counter], {{{6,0,0}}})[0];
+                      const double domain_height = z_max - z_min + topography;
+                      const double cell_height = domain_height / static_cast<double>(n_cell_z);
+                      grid_z[counter] = z_min + static_cast<double>(j) * cell_height;
+                      grid_depth_wrt_surface[counter]   = domain_height - (static_cast<double>(j)) * cell_height;
+                      grid_depth_wrt_reference[counter] = grid_depth_wrt_surface[counter] - topography;
                       counter++;
                     }
                 }
@@ -709,24 +700,15 @@ int main(int argc, char **argv)
                             {
                               grid_x[counter] = x_min + static_cast<double>(i) * dx;
                               grid_y[counter] = y_min + static_cast<double>(j) * dy;
+                              grid_z[counter] = z_min + static_cast<double>(k) * dz;
+                              grid_depth_wrt_surface[counter] = (surface - z_min) - static_cast<double>(k) * dz;
 
-                              const double reference_z = z_min + static_cast<double>(k) * dz;
-                              const double reference_depth = (surface - z_min) - static_cast<double>(k) * dz;
-
-                              // Query topography, but do not use it to rescale the whole column.
-                              const double topography = world->properties(std::array<double,3>({{grid_x[counter],grid_y[counter], reference_z}}), reference_depth, {{{6,0,0}}})[0];
-
-                              // Keep all internal points in the reference frame. Only the top
-                              // boundary is moved to show topography/bathymetry.
-                              grid_z[counter] = reference_z;
-                              if (k == n_cell_z)
-                                grid_z[counter] += topography;
-
-                              // In this patched mode both depth arrays are reference-depth values.
-                              // The important thing is that world->properties(...) below uses
-                              // grid_depth_wrt_reference, so the slab/interface is not shifted by topography.
-                              grid_depth_wrt_surface[counter]   = reference_depth;
-                              grid_depth_wrt_reference[counter] = reference_depth;
+                              const double topography = world->properties(std::array<double,3>({{grid_x[counter],grid_y[counter], grid_z[counter]}}), grid_depth_wrt_surface[counter], {{{6,0,0}}})[0];
+                              const double domain_height = z_max - z_min + topography;
+                              const double cell_height = domain_height / static_cast<double>(n_cell_z);
+                              grid_z[counter] = z_min + static_cast<double>(k) * cell_height;
+                              grid_depth_wrt_surface[counter]   = domain_height - (static_cast<double>(k)) * cell_height;
+                              grid_depth_wrt_reference[counter] = grid_depth_wrt_surface[counter] - topography;
                               counter++;
                             }
                         }
@@ -1905,8 +1887,7 @@ int main(int argc, char **argv)
           {
             const std::array<double,2> coords = {{grid_x[i], grid_z[i]}};
             // std::vector<double> output = world->properties(coords, grid_depth_wrt_surface[i],properties);
-            std::vector<double> output = world->properties(coords, grid_depth_wrt_reference[i], properties);
-            data_set[2][i] = output[0];
+            std::vector<double> output = world->properties(coords, grid_depth_wrt_reference[i], properties);            data_set[2][i] = output[0];
             data_set[3][i] = output[1];
             data_set[4][3*i] = output[2];
             data_set[4][3*i+1] = output[3];

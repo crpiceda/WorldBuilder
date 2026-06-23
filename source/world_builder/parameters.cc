@@ -51,6 +51,7 @@
 #include "world_builder/utilities.h"
 #include "data/LITHO1.0/litho_coord_data.h"
 #include "data/LITHO1.0/litho_depth_data.h"
+#include "data/LITHO1.0/litho_coord_utm19s_data.h"
 
 #include "rapidjson/error/en.h"
 #include "rapidjson/istreamwrapper.h"
@@ -773,8 +774,15 @@ namespace WorldBuilder
                               << "The provided value was \"" <<  Pointer((strict_base + "/" + name).c_str()).Get(parameters)->GetString() << "\".");
               }
             if (value.substr(0,8) == "Litho1.0")
-              {
-                WBAssertThrow(coordinate_system->natural_coordinate_system() == CoordinateSystem::spherical,"The Litho1.0 data set is only available in spherical coordinates.");
+              { 
+                // WBAssertThrow(coordinate_system->natural_coordinate_system() == CoordinateSystem::spherical,"The Litho1.0 data set is only available in spherical coordinates.");
+                // replace spherical coordinates assertion
+                const CoordinateSystem model_coordinate_system =coordinate_system->natural_coordinate_system();
+                WBAssertThrow(
+                  model_coordinate_system == CoordinateSystem::spherical ||
+                  model_coordinate_system == CoordinateSystem::cartesian,
+                  "The Litho1.0 data set is only available in spherical coordinates or Cartesian UTM19S coordinates.");
+
                 constexpr int n_nodes = 40962;
                 constexpr int n_layers = 11;
                 enum class LayerType : uint8_t
@@ -850,22 +858,62 @@ namespace WorldBuilder
                   }
                 WBAssertThrow(layer_type != LayerType::MAX_LAYERTYPE, "Could not find litho1.0 layer type " << rest_of_string);
                 const std::vector<Point<2>> scaled_polygon = Utilities::get_scaled_polygon(addition_points,1.5);
-                for (size_t index = 0; index < n_nodes; ++index )
+                // for (size_t index = 0; index < n_nodes; ++index )
+                //   {
+                //     // only add the point if it is actually in the feature
+                //     // TODO?: The performance of models with features which have many Litho1.0 layers (no matter the type), could be theoretically significantly
+                //     //        improved by somehow getting this polygon contains point outside the current function and on the composition plugin level or even at
+                //     //        the feature level. This is because whether a coordinate is inside or outside a feature doesn't change, so we would only need to do
+                //     //        this once per feature. The only problem is that the feature would need to know that litho1.0 is asked for, because otherwise it would
+                //     //        be significantly more expensive for model which do not want to use litho1.0.
+                //     if (Utilities::polygon_contains_point(scaled_polygon, Point<2>(Datasets::LITHO1_0::coordinates_lat_long[index*2+1],Datasets::LITHO1_0::coordinates_lat_long[index*2],CoordinateSystem::spherical)))
+                //       {
+                //         const size_t global_index = index*n_layers+static_cast<size_t> (layer_type);
+                //         result.first.emplace_back(Datasets::LITHO1_0::depths[global_index]);
+                //         result.second.emplace_back(Datasets::LITHO1_0::coordinates_lat_long[index*2+1]);
+                //         result.second.emplace_back(Datasets::LITHO1_0::coordinates_lat_long[index*2]);
+                //       }
+                //   }
+                for (size_t index = 0; index < n_nodes; ++index)
+                {
+                  Point<2> litho_point(model_coordinate_system);
+
+                  if (model_coordinate_system == CoordinateSystem::spherical)
                   {
-                    // only add the point if it is actually in the feature
-                    // TODO?: The performance of models with features which have many Litho1.0 layers (no matter the type), could be theoretically significantly
-                    //        improved by somehow getting this polygon contains point outside the current function and on the composition plugin level or even at
-                    //        the feature level. This is because whether a coordinate is inside or outside a feature doesn't change, so we would only need to do
-                    //        this once per feature. The only problem is that the feature would need to know that litho1.0 is asked for, because otherwise it would
-                    //        be significantly more expensive for model which do not want to use litho1.0.
-                    if (Utilities::polygon_contains_point(scaled_polygon, Point<2>(Datasets::LITHO1_0::coordinates_lat_long[index*2+1],Datasets::LITHO1_0::coordinates_lat_long[index*2],CoordinateSystem::spherical)))
-                      {
-                        const size_t global_index = index*n_layers+static_cast<size_t> (layer_type);
-                        result.first.emplace_back(Datasets::LITHO1_0::depths[global_index]);
-                        result.second.emplace_back(Datasets::LITHO1_0::coordinates_lat_long[index*2+1]);
-                        result.second.emplace_back(Datasets::LITHO1_0::coordinates_lat_long[index*2]);
-                      }
+                    litho_point = Point<2>(
+                      Datasets::LITHO1_0::coordinates_lat_long[index*2 + 1],
+                      Datasets::LITHO1_0::coordinates_lat_long[index*2],
+                      CoordinateSystem::spherical);
                   }
+                  else
+                  {
+                    const double x =
+                      Datasets::LITHO1_0::coordinates_cartesian[index*2];
+
+                    const double y =
+                      Datasets::LITHO1_0::coordinates_cartesian[index*2 + 1];
+
+                    if (x > 1.0e29 || y > 1.0e29)
+                      continue;
+
+                    litho_point = Point<2>(
+                      x,
+                      y,
+                      CoordinateSystem::cartesian);
+                  }
+
+                  if (Utilities::polygon_contains_point(scaled_polygon, litho_point))
+                  {
+                    const size_t global_index =
+                      index*n_layers + static_cast<size_t>(layer_type);
+
+                    result.first.emplace_back(
+                      Datasets::LITHO1_0::depths[global_index]);
+
+                    result.second.emplace_back(litho_point[0]);
+                    result.second.emplace_back(litho_point[1]);
+                  }
+                }
 
               }
             else
